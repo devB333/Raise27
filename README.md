@@ -57,8 +57,10 @@ that PyTorch cannot see, or a GPU generation the build was not compiled for, eac
 the command that fixes it, and then runs a tiny model on the GPU and compares its hidden
 states with the CPU's. Run it first on a new machine.
 
-Developed on an RTX 4070 Ti (12 GB) under WSL2 with Python 3.14; it has not been run on
-other GPUs. Everything also runs on CPU. Device, dtype and batch size default to `auto`
+Developed on an RTX 4070 Ti (12 GB) under WSL2 with Python 3.14. The Windows steps above,
+the environment check and the tests were also run on native Windows 11 with Python 3.15
+on the same card. It has not been run on any other GPU, so on a new card the environment
+check is the confirmation. Everything also runs on CPU. Device, dtype and batch size default to `auto`
 in `config.yaml` and are chosen from the hardware that is actually present (float32 when
 the weights fit in half of the free VRAM, otherwise bfloat16), so nothing in the config
 is specific to one card. The git-ignored outputs (`data/`, `cache/`, `checkpoints/`,
