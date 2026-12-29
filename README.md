@@ -23,15 +23,48 @@ changed; only the probe is trained.
 
 ## Setup
 
+Linux or WSL2:
+
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python scripts/00_check_env.py    # confirms PyTorch can use the GPU
 ```
 
-Tested with Python 3.14 on an RTX 4070 Ti (12 GB) under WSL2. Everything also runs on
-CPU. Device, dtype and batch size default to `auto` in `config.yaml` and are chosen from
-the hardware that is actually present (float32 on this GPU; bfloat16 when float32
-weights would take more than half of the free VRAM).
+Native Windows (PowerShell). The second line matters: on Windows a plain
+`pip install torch` gets a CPU-only build, and the pipeline would then run on CPU.
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python -m pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cu132
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python scripts\00_check_env.py
+```
+
+On Windows use `.venv\Scripts\python` wherever this README says `.venv/bin/python`.
+
+Requirements for the GPU:
+
+- Python 3.12 or newer (the pinned numpy needs it).
+- An NVIDIA driver from the 580 branch or newer (the pinned PyTorch uses CUDA 13.2, which
+  comes with the pip packages; no separate CUDA install is needed). Under WSL2 that is the
+  Windows driver.
+- Any NVIDIA GPU from the RTX 20 series to the RTX 50 series. The pinned build includes
+  kernels for the RTX 50 series (`sm_120`).
+
+`scripts/00_check_env.py` needs no downloads. It reports a CPU-only PyTorch build, a GPU
+that PyTorch cannot see, or a GPU generation the build was not compiled for, each with
+the command that fixes it, and then runs a tiny model on the GPU and compares its hidden
+states with the CPU's. Run it first on a new machine.
+
+Developed on an RTX 4070 Ti (12 GB) under WSL2 with Python 3.14; it has not been run on
+other GPUs. Everything also runs on CPU. Device, dtype and batch size default to `auto`
+in `config.yaml` and are chosen from the hardware that is actually present (float32 when
+the weights fit in half of the free VRAM, otherwise bfloat16), so nothing in the config
+is specific to one card. The git-ignored outputs (`data/`, `cache/`, `checkpoints/`,
+`runs/`) are not in the repo: a new machine reruns the stages to create them. Scores can
+differ in the last decimals between GPU models, so extract activations and score with
+the same machine, or rerun stage 2 after moving.
 
 `config.yaml` drives every script; pass another file with `--config`. The base model is
 named in exactly one place (`model.name`). The layer count and hidden size are read from
@@ -261,6 +294,7 @@ halluprobe/
   metrics.py             AUROC, AUPRC, ECE, threshold selection
   experiments.py         shared glue for training, sweep and evaluation
   wrapper.py             ProbedModel: base model + probe at inference time, tracing, fork
+  envcheck.py            GPU and PyTorch build checks for a new machine
   tracing.py             trace event schema, Tracer, JSONL trace files
   tree.py                context tree rebuilt from events
   server.py              FastAPI server: WebSocket stream, replay, fork

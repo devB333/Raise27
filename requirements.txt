@@ -1,5 +1,7 @@
 # Direct dependencies, pinned to the versions the pipeline was built and tested with
 # (Python 3.14, CUDA 13 build of PyTorch; the same pins work on CPU).
+# On Linux this installs the CUDA 13.2 build of torch. On native Windows, PyPI's torch is
+# CPU-only: install torch first from https://download.pytorch.org/whl/cu132 (see README).
 # Qwen2 needs transformers >= 4.37; this project is tested on the 5.x line pinned here.
 torch==2.16.0
 transformers==5.27.1
