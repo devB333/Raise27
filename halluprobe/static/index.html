@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Context tree · hallucination probe</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Context tree</h1>
+      <div id="info" class="chips" aria-label="Model and probe"></div>
+      <div id="status" class="status" role="status" aria-live="polite">Connecting…</div>
+    </header>
+
+    <section class="controls" aria-label="Start or replay a session">
+      <form id="prompt-form" class="prompt-form">
+        <label for="question">Question</label>
+        <div class="prompt-row">
+          <textarea id="question" rows="2" placeholder="Ask the model a question" required></textarea>
+          <button type="submit" id="generate" class="primary">Generate</button>
+        </div>
+        <details id="advanced">
+          <summary>Prompt parts and generation settings</summary>
+          <div class="advanced-grid">
+            <label class="wide">Instructions (optional, placed first)
+              <input id="instructions" type="text" placeholder="e.g. Answer in one short sentence." />
+            </label>
+            <label class="wide">Documents (optional, separate several with a blank line)
+              <textarea id="documents" rows="3" placeholder="Supporting text the model may use"></textarea>
+            </label>
+            <label>Seed <input id="seed" type="number" step="1" /></label>
+            <label>Max new tokens <input id="max-new-tokens" type="number" min="1" max="512" step="1" /></label>
+            <label class="check"><input id="do-sample" type="checkbox" /> Sample (off = greedy)</label>
+            <label>Temperature <input id="temperature" type="number" min="0.05" max="5" step="0.05" /></label>
+            <label>Top-p <input id="top-p" type="number" min="0.05" max="1" step="0.05" /></label>
+          </div>
+        </details>
+      </form>
+
+      <div class="replay">
+        <label for="trace-select">Saved sessions</label>
+        <div class="replay-row">
+          <select id="trace-select"><option value="">No saved sessions yet</option></select>
+          <button type="button" id="replay">Replay</button>
+          <label for="speed" class="inline">Speed</label>
+          <select id="speed">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="16">16×</option>
+            <option value="0">Instant</option>
+          </select>
+          <button type="button" id="stop">Stop</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <main class="workspace">
+      <section class="pane tree-pane" aria-label="Context tree">
+        <div class="pane-head">
+          <h2>Tree</h2>
+          <div class="legend" id="legend" aria-label="Score colour scale"></div>
+          <div class="pane-tools">
+            <label class="inline">Parent colour
+              <select id="parent-metric">
+                <option value="max" selected>max of children</option>
+                <option value="mean">mean of children</option>
+              </select>
+            </label>
+            <label class="check"><input id="follow" type="checkbox" checked /> Follow new tokens</label>
+            <button type="button" id="expand-all">Expand all</button>
+            <button type="button" id="collapse-all">Collapse clauses</button>
+          </div>
+        </div>
+        <div id="tree-scroll" class="tree-scroll">
+          <svg id="tree" role="tree" aria-label="Context tree"></svg>
+          <p id="tree-empty" class="empty">Ask a question, or replay a saved session, to see its context tree.</p>
+        </div>
+      </section>
+
+      <aside class="pane side-pane" aria-label="Selected node">
+        <div class="pane-head"><h2>Selected node</h2></div>
+        <div id="details" class="details"></div>
+        <div class="pane-head"><h2>Branches</h2></div>
+        <div id="branches" class="details"></div>
+      </aside>
+
+      <section class="pane context-pane" aria-label="Context window">
+        <div class="pane-head">
+          <h2>Context window</h2>
+          <div id="branch-tabs" class="tabs" role="tablist" aria-label="Branch"></div>
+          <span id="context-meta" class="muted"></span>
+        </div>
+        <div id="context" class="context"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>
