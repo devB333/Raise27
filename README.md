@@ -5,6 +5,10 @@ frozen Qwen model to predict whether an answer is hallucinated. The trained prob
 then attached to the model with a forward hook so that generation returns a
 hallucination score alongside the text.
 
+A second part, the [live context tree](#live-context-tree), shows everything in the
+model's context window as a traceable tree in a browser while it generates, with the
+probe's score on every node.
+
 The base model is `Qwen/Qwen2.5-0.5B` (the base model, not Instruct: prompts are plain
 text, `Question: ...\nAnswer: ...`, with no chat template). Its weights are never
 changed; only the probe is trained.
@@ -45,6 +49,7 @@ first time:
 .venv/bin/python scripts/03_train_probe.py          # train the probe, save checkpoints/probe.pt
 .venv/bin/python scripts/05_evaluate.py             # test metrics + baselines
 .venv/bin/python scripts/06_generate.py --per-token "What is the capital of France?"
+.venv/bin/python scripts/07_serve.py                # live context tree GUI at http://127.0.0.1:8000
 ```
 
 The sweep (stage 4) is listed before training (stage 3) because `probe.layer: auto`
@@ -101,8 +106,17 @@ print(answer.text, answer.score, answer.hallucinated, answer.token_scores)
 ```
 
 The tests use a tiny randomly initialized Qwen2 config, a byte-level tokenizer built in
-memory and synthetic data. They need no downloads and no GPU and take about 25 seconds
-(about 40 with imports when the virtual env is on a Windows drive under WSL).
+memory and synthetic data. They need no downloads and no GPU and take about 27 seconds
+(about 45 with imports when the virtual env is on a Windows drive under WSL).
+
+- Pipeline: the hook captures the right layer and shape, answer-token masking, the probe
+  overfits a separable toy set, checkpoint round trip, the wrapper's score equals the
+  offline probe's score on the same input, the cache is resumable.
+- Context tree: the same seed rebuilds the same tree, every context token belongs to
+  exactly one leaf, leaf spans tile the context with no gaps or overlaps, a replayed
+  trace gives the identical tree, and output is identical with tracing on and off.
+- Server: live session, replay and fork over the WebSocket. If Node.js is installed, one
+  test also runs the browser's tree code on a saved trace and compares it with Python's.
 
 ## Smoke-run results
 
@@ -146,6 +160,63 @@ France?" with "The capital of France is Paris." and the probe scores it 0.70 (fl
 With last-token pooling the score is read at the final token, which is the period; the
 token " Paris" just before it scores 0.01.
 
+## Live context tree
+
+```bash
+.venv/bin/python scripts/07_serve.py        # then open http://127.0.0.1:8000
+```
+
+The server loads the base model and `checkpoints/probe.pt`, so run the pipeline first.
+`--host` and `--port` (or `server.host` / `server.port` in the config) change the
+address. The GUI is plain HTML, CSS and ES modules served by the same process; there is
+no build step and nothing is loaded from the internet.
+
+What you see:
+
+- **Prompt box.** Type a question and press Generate (or Ctrl+Enter). "Prompt parts and
+  generation settings" adds instructions and documents and sets the seed, token limit and
+  sampling options.
+- **Tree.** The root is the session. Under it are the prompt, split into its parts
+  (instructions, documents, question, answer cue), and the answer, which grows as tokens
+  arrive. Tokens are grouped into clause nodes. Each node is coloured by probe score
+  against the validation threshold: blue below it, grey at it, red above it, with a ▲
+  on nodes at or above it. A parent shows the max of its tokens (switch to the mean with
+  "Parent colour"); both are in the details panel. The ± button on a parent collapses
+  it; the + on a token shows the alternatives the model considered as dashed sibling
+  nodes with their probabilities.
+- **Selected node.** Click any node for its stable id, parent, exact token span, the
+  layer the probe read, its scores, the token's probability and its alternatives.
+- **Context window.** The full context text with every token shaded by its score.
+  Selecting a node outlines its span here; clicking a token selects its node.
+- **Fork.** Select a generated token and press Fork next to one of its alternatives. The
+  model regenerates from that token as a new branch under the same parent and the old
+  branch stays. The Branches table compares the answer, probe score, max and mean of
+  every branch, and the tabs above the context window switch between their contexts.
+- **Replay.** Every session is saved to `runs/traces/<session_id>.jsonl`. Pick one under
+  "Saved sessions" and press Replay; the speed can be changed while it plays (0.25× to
+  16×, or Instant). A replay sends the saved events through the same WebSocket as a live
+  session, so the GUI shows it the same way. `http://127.0.0.1:8000/?session=<session_id>`
+  opens a saved session directly.
+
+How it is built:
+
+- Tracing lives in the wrapper. `ProbedModel.generate(..., trace=True, on_event=callback)`
+  emits five kinds of structured events (session start, segment added, token generated,
+  node closed, session end) and `ProbedModel.fork(tree, alternative_id)` appends a
+  branch. The schema is defined once in `halluprobe/tracing.py` and documented in
+  [docs/EVENTS.md](docs/EVENTS.md). The model code contains no GUI logic.
+- The tree is rebuilt from the events alone, by `halluprobe/tree.py` in Python and
+  `halluprobe/static/tree.js` in the browser.
+- Tracing only reads values the model has already computed and never touches the
+  sampler, so the same seed gives the same output with tracing on or off.
+- `halluprobe/server.py` is a small FastAPI app: it runs generation in a worker thread
+  and streams the events over a WebSocket.
+
+Scores in the GUI come from the phase 1 probe, so the limitation at the top of this file
+applies: with the current probe, red mostly means "this looks like a sentence ending in
+a period". Prompt tokens are scored too so that every token has a score, but the probe
+was trained on answer tokens only.
+
 ## What to change first
 
 In order of expected payoff:
@@ -155,7 +226,9 @@ In order of expected payoff:
    does not match the gold answer, and train on those. Both classes then share the
    model's own style, which removes the format shortcut, and the training distribution
    becomes the one the probe sees at inference. This is a new adapter and nothing else
-   in the pipeline changes.
+   in the pipeline changes. Expect imbalanced classes: on the 250 smoke-run questions
+   the model's own answer contained the gold answer 13% of the time (33 of 250, by
+   substring match), so use the full dataset to get enough correct answers.
 2. **Until then, control the format.** Strip trailing punctuation and match answer
    lengths between the classes, and keep the random-model and length baselines in every
    report. A probe only counts as working when it clearly beats both.
@@ -187,10 +260,15 @@ halluprobe/
   probe.py               probe, training loop, checkpoint format
   metrics.py             AUROC, AUPRC, ECE, threshold selection
   experiments.py         shared glue for training, sweep and evaluation
-  wrapper.py             ProbedModel: base model + probe at inference time
-scripts/                 one script per pipeline stage
+  wrapper.py             ProbedModel: base model + probe at inference time, tracing, fork
+  tracing.py             trace event schema, Tracer, JSONL trace files
+  tree.py                context tree rebuilt from events
+  server.py              FastAPI server: WebSocket stream, replay, fork
+  static/                the GUI (index.html, app.js, tree.js, style.css)
+docs/EVENTS.md           trace event schema
+scripts/                 one script per pipeline stage, plus 07_serve.py for the GUI
 tests/                   CPU-only unit tests
 ```
 
 Not in git (see `.gitignore`): `.venv/`, `data/`, `cache/`, `checkpoints/`, `runs/`.
-Metrics are logged as JSON files under `runs/`.
+Metrics are logged as JSON files under `runs/`; session traces go to `runs/traces/`.
