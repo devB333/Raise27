@@ -1,0 +1,63 @@
+# One config drives every script (pass a different file with --config).
+# The defaults below are sized for the ~500-example smoke run; see README for scaling up.
+
+seed: 1234
+
+model:
+  name: Qwen/Qwen2.5-0.5B   # the only place the base model is named; swap for a larger Qwen here
+  device: auto              # auto | cuda | cpu
+  dtype: auto               # auto | float32 | bfloat16 | float16
+                            # auto = float32 on CPU, and on GPU when the weights fit comfortably,
+                            # otherwise bfloat16
+
+# Plain-text prompt format. This is the base (non-Instruct) model, so no chat template.
+# Extraction and inference both build prompts from these pieces, so they cannot drift apart.
+# Each piece is tokenized on its own and the ids concatenated, in this order:
+#   instructions, one `document` per supplied document, question, answer_cue, then the answer.
+prompt:
+  instructions: ""                       # optional preamble, used verbatim when non-empty
+  document: "Document: {document}\n"     # only used when documents are supplied
+  question: "Question: {question}\n"
+  answer_cue: "Answer:"
+  answer_prefix: " "                     # joins the cue and a given answer: "Answer: Paris"
+
+data:
+  adapter: halueval_qa      # halueval_qa | local_jsonl (see halluprobe/data.py to add more)
+  path: null                # JSONL path for local_jsonl: one {prompt, answer, label} per line
+  max_questions: 250        # 2 answers per HaluEval question -> ~500 examples; null = everything
+  use_documents: false      # true = put each record's supporting documents into the prompt
+  val_fraction: 0.15
+  test_fraction: 0.15
+  dir: data                 # downloaded/prepared data (git-ignored)
+
+extraction:
+  layers: all               # all, or a list such as [0, 6, 12]. 0 = embeddings, k = output of block k
+  batch_size: auto          # auto = 32 on GPU, 8 on CPU
+  shard_size: 128           # examples per cache shard
+  max_tokens: 512           # longer prompts are truncated from the left (the answer is kept)
+  cache_dir: cache          # cached activations (git-ignored)
+
+probe:
+  arch: linear              # linear | mlp
+  layer: auto               # auto = best layer of the last layer sweep, else the middle layer; or an int
+  pooling: last             # last (last answer token) | mean (mean over answer tokens)
+  hidden_sizes: [256]       # mlp only: one or two hidden layers
+  dropout: 0.1              # mlp only
+  lr: 1.0e-3
+  weight_decay: 1.0e-2
+  batch_size: 64
+  max_epochs: 200
+  patience: 20              # early stopping on validation AUROC
+  threshold_metric: youden  # youden | f1 | accuracy, maximized on the validation set
+  checkpoint: checkpoints/probe.pt
+
+evaluation:
+  ece_bins: 10
+
+generation:
+  max_new_tokens: 48        # generation also stops at the first newline or EOS
+  do_sample: false          # false = greedy
+  temperature: 1.0
+  top_p: 1.0
+
+runs_dir: runs              # JSON metrics, tables and plots (git-ignored)
