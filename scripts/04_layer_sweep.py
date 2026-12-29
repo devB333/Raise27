@@ -45,9 +45,9 @@ def plot(rows, best, model_name, n_train, n_val, path):
             color=INK,
         )
     ax.axhline(0.5, color=MUTED, linewidth=1, linestyle=(0, (4, 3)))
-    ax.text(layers[-1], 0.5, "chance", color=MUTED, fontsize=9, ha="right", va="bottom")
+    ax.text(layers[0], 0.5, " chance", color=MUTED, fontsize=9, ha="left", va="bottom")
     lowest = min(r[p]["val_auroc"] for r in rows for p in POOLINGS)
-    ax.set_ylim(min(0.45, lowest - 0.03), 1.02)
+    ax.set_ylim(min(0.45, lowest - 0.03), 1.07)  # headroom so the "best" labels clear the title
     ax.set_xticks(layers if len(layers) <= 30 else layers[::2])
     ax.set_xlabel("Layer (0 = embeddings, k = output of block k)", color=MUTED)
     ax.set_ylabel("Validation AUROC", color=MUTED)
@@ -56,6 +56,7 @@ def plot(rows, best, model_name, n_train, n_val, path):
         loc="left",
         fontsize=11,
         color=INK,
+        pad=14,
     )
     ax.grid(axis="y", color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
@@ -63,7 +64,7 @@ def plot(rows, best, model_name, n_train, n_val, path):
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_color(GRID)
-    ax.legend(frameon=False, loc="lower right", labelcolor=MUTED)
+    ax.legend(frameon=False, loc="lower right", bbox_to_anchor=(1.0, 0.12), labelcolor=MUTED)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
