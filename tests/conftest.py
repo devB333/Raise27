@@ -113,6 +113,8 @@ def cfg(tmp_path):
         },
         "evaluation": {"ece_bins": 10},
         "generation": {"max_new_tokens": 12, "do_sample": False, "temperature": 1.0, "top_p": 1.0},
+        "tracing": {"dir": str(tmp_path / "traces"), "top_k_alternatives": 3, "clause_max_tokens": 6},
+        "server": {"host": "127.0.0.1", "port": 8000},
         "runs_dir": str(tmp_path / "runs"),
     }
 
@@ -126,3 +128,25 @@ def records():
         rows.append({"prompt": question, "answer": f"City {i}", "label": 0, "documents": []})
         rows.append({"prompt": question, "answer": f"The famous river town {i} of legend", "label": 1, "documents": []})
     return rows
+
+
+@pytest.fixture
+def probed(model, tokenizer, cfg):
+    """The tiny model with a random probe attached at layer 2, tracing into a temp directory."""
+    from halluprobe.probe import Probe
+    from halluprobe.wrapper import ProbedModel
+
+    torch.manual_seed(0)
+    probe = Probe(model.config.hidden_size, "linear")
+    probe.set_standardization(torch.randn(64, model.config.hidden_size) * 2 + 1)
+    meta = {"layer": 2, "pooling": "last", "threshold": 0.5, "model_name": "tiny-random-qwen2"}
+    wrapper = ProbedModel(model, tokenizer, probe.eval(), meta, cfg["prompt"], cfg["generation"], cfg["tracing"])
+    yield wrapper
+    wrapper.close()
+
+
+def script(probed, text):
+    """Make generation emit exactly the tokens of `text`, then EOS. Returns an undo function."""
+    ids = iter(probed.tokenizer(text, add_special_tokens=False)["input_ids"])
+    probed._pick = lambda logits, rng, opts: next(ids, probed.tokenizer.eos_token_id)
+    return lambda: probed.__dict__.pop("_pick", None)

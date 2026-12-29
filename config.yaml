@@ -60,4 +60,13 @@ generation:
   temperature: 1.0
   top_p: 1.0
 
-runs_dir: runs              # JSON metrics, tables and plots (git-ignored)
+tracing:
+  dir: runs/traces          # one JSONL file of events per traced session
+  top_k_alternatives: 5     # alternative tokens recorded for every generated token
+  clause_max_tokens: 12     # a clause node also closes at , ; : . ! ?
+
+server:
+  host: 127.0.0.1
+  port: 8000
+
+runs_dir: runs              # JSON metrics, tables, plots and traces (git-ignored)
