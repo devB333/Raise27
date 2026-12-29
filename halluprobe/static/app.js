@@ -23,7 +23,6 @@ const state = {
   connected: false,
   lastToken: null,
   scrollTo: null,
-  urlActions: new URLSearchParams(location.search),
 };
 
 // -- small helpers ----------------------------------------------------------------------------
@@ -221,8 +220,9 @@ function nodeLabel(node) {
       value = `p ${pct(node.prob)}`;
       break;
     default: // prompt parts
-      kind = KIND_NAMES[node.kind];
       body = visible(node.text).trim();
+      // "Question: ..." already names itself; only add the kind when the text does not.
+      kind = body.toLowerCase().startsWith(KIND_NAMES[node.kind].toLowerCase()) ? "" : KIND_NAMES[node.kind];
   }
   const width = node.kind === "alternative" ? W - 16 : W;
   const budget = Math.floor((width - 18 - value.length * CHAR - (value ? 8 : 0)) / CHAR);
@@ -656,8 +656,6 @@ function onMessage(message) {
     setActivity("idle");
     if (!state.selected && state.tree.get(MAIN_BRANCH)) select(MAIN_BRANCH);
     if (message.source === "live") loadTraces(message.session_id);
-    applyUrlSelection();
-    document.body.dataset.settled = "true";
     render();
   } else if (message.kind === "error") {
     showError(message.message);
@@ -712,21 +710,22 @@ async function loadInfo() {
   }
 }
 
-// ?replay=<session id>&speed=0&select=<node id>&alts=<token id> opens a saved session directly.
-function runUrlActions() {
-  const id = state.urlActions.get("replay");
+// ?session=<session id>&select=<node id>&alts=<token id> opens a saved session directly,
+// without pacing: the saved events go through the same onEvent path as live ones.
+async function openFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const id = params.get("session");
   if (!id) return;
-  const speed = Number(state.urlActions.get("speed") ?? 0);
-  $("speed").value = String(speed);
-  send({ action: "replay", session_id: id, speed }, "replaying");
-}
-
-function applyUrlSelection() {
-  const alts = state.urlActions.get("alts");
-  const selectId = state.urlActions.get("select");
-  if (alts && state.tree.get(alts)) state.altsOpen.add(alts);
-  if (selectId && state.tree.get(selectId)) select(selectId);
-  state.urlActions = new URLSearchParams();
+  try {
+    const response = await fetch(`/api/traces/${encodeURIComponent(id)}`);
+    if (!response.ok) throw new Error(`no saved session ${id}`);
+    for (const event of await response.json()) onEvent(event);
+    if (params.get("alts") && state.tree.get(params.get("alts"))) state.altsOpen.add(params.get("alts"));
+    select(state.tree.get(params.get("select")) ? params.get("select") : MAIN_BRANCH);
+    $("trace-select").value = id;
+  } catch (err) {
+    showError(`Could not open the session: ${err.message}`);
+  }
 }
 
 function connect() {
@@ -735,7 +734,6 @@ function connect() {
   socket.onopen = () => {
     state.connected = true;
     setActivity("idle");
-    runUrlActions();
   };
   socket.onmessage = (message) => onMessage(JSON.parse(message.data));
   socket.onclose = () => {
@@ -808,4 +806,5 @@ setStatus("busy", "Connecting…");
 render();
 await loadInfo();
 await loadTraces();
+await openFromUrl();
 connect();

@@ -196,9 +196,9 @@ label.check { display: flex; align-items: center; gap: 6px; align-self: end; mar
 #tree .node:focus-visible { outline: none; }
 #tree .node:focus-visible rect.box { stroke: var(--accent); stroke-width: 2.5; }
 #tree .node text { font-size: 11.5px; pointer-events: none; }
-#tree .node text.label { font-family: var(--mono); }
-#tree .node text.kind { font-family: var(--sans); font-weight: 600; }
-#tree .node text.value { font-family: var(--mono); text-anchor: end; }
+#tree .node .label { font-family: var(--mono); }
+#tree .node .kind { font-family: var(--sans); font-weight: 600; }
+#tree .node .value { font-family: var(--mono); text-anchor: end; }
 #tree .toggle { cursor: pointer; }
 #tree .toggle circle { fill: var(--surface); stroke: var(--ink-2); stroke-width: 1; }
 #tree .toggle text { font-size: 10px; text-anchor: middle; fill: var(--ink); pointer-events: none; font-family: var(--mono); }

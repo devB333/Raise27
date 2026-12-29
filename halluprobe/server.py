@@ -42,6 +42,15 @@ MAX_REPLAY_GAP = 1.0  # seconds: never wait longer than this between two replaye
 GENERATION_KEYS = ("max_new_tokens", "do_sample", "temperature", "top_p")
 
 
+class NoCacheStatic(StaticFiles):
+    """Static files that the browser must revalidate, so an edited GUI file shows up on reload."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def _check_id(session_id: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id or ""):
         raise ValueError(f"Bad session id {session_id!r}")
@@ -70,9 +79,9 @@ def create_app(cfg: dict, probed=None) -> FastAPI:
 
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", NoCacheStatic(directory=STATIC), name="static")
 
     @app.get("/api/info")
     def info():
