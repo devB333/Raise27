@@ -134,7 +134,7 @@ class ProbedModel:
         """Score a supplied answer with one forward pass (same tokens as offline extraction)."""
         prompt_ids = encode_prompt(self.tokenizer, self.prompt_format, question, documents, instructions).ids
         answer_ids = encode_answer(self.tokenizer, self.prompt_format, answer)
-        self.model(input_ids=torch.tensor([prompt_ids + answer_ids], device=self.device))
+        self.model.base_model(input_ids=torch.tensor([prompt_ids + answer_ids], device=self.device))  # blocks only, as in extraction
         hidden = self.tap.hidden[self.layer][0, len(prompt_ids) :]
         return self._result(answer.strip(), answer_ids, list(hidden), per_token)
 

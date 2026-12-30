@@ -1,5 +1,6 @@
 # One config drives every script (pass a different file with --config).
-# The defaults below are sized for the ~500-example smoke run; see README for scaling up.
+# The defaults below are sized for the ~500-example smoke run; the README's scale test shows
+# what the full dataset costs.
 
 seed: 1234
 
@@ -53,6 +54,7 @@ probe:
 
 evaluation:
   ece_bins: 10
+  shuffle_repeats: 5        # shuffled-label control: average over this many shuffles
 
 generation:
   max_new_tokens: 48        # generation also stops at the first newline or EOS

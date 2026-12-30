@@ -183,12 +183,13 @@ Test set, linear probe at layer 1, last-token pooling:
 | | AUROC | AUPRC | accuracy | F1 | ECE |
 |---|---:|---:|---:|---:|---:|
 | probe | 0.989 | 0.992 | 0.974 | 0.974 | 0.017 |
-| baseline: shuffled labels | 0.419 | 0.422 | 0.368 | 0.368 | 0.276 |
+| baseline: shuffled labels (mean of 5 shuffles) | 0.431 | 0.430 | 0.400 | 0.387 | 0.304 |
 | baseline: randomly initialized model | 0.974 | 0.987 | 0.947 | 0.949 | 0.073 |
 | answer length alone (no probe) | 0.952 | | | | |
 
-What this means: the shuffled-label baseline is at chance, so the training code is not
-leaking labels. But the random-model baseline is nearly as good as the real probe, which
+What this means: the shuffled-label baseline averages near chance (the five shuffles
+ranged from 0.33 to 0.52), so the training code is not leaking labels. But the
+random-model baseline is nearly as good as the real probe, which
 shows the signal is in the text of the answer, not in anything the pretrained model
 knows. The cause is the dataset: 96% of HaluEval's hallucinated answers end with a
 period against 0.4% of the correct ones, and hallucinated answers average 10.7 words
@@ -198,6 +199,52 @@ At inference the effect is visible directly. The model answers "What is the capi
 France?" with "The capital of France is Paris." and the probe scores it 0.70 (flagged).
 With last-token pooling the score is read at the final token, which is the period; the
 token " Paris" just before it scores 0.01.
+
+## Scale test
+
+The same pipeline on all of HaluEval QA: 10,000 questions, 20,000 examples (14,000
+train, 3,000 val, 3,000 test). Set `data.max_questions: null` to reproduce it. Measured
+on the RTX 4070 Ti under WSL2 with the repo on a Windows drive; each time includes
+about 25 seconds of start-up.
+
+| Stage | Wall time | Notes |
+|---|---:|---|
+| 1 prepare | 16 s | |
+| 2 extract | 2 min | 91 s of extraction, about 220 examples a second; peak GPU memory 2.9 GB; 1.7 GB of cache |
+| 2 extract, random-init model | 2.5 min | for the baseline; another 1.7 GB of cache; timed before the memory fix below |
+| 4 layer sweep | 8 min | 50 linear probes (25 layers, 2 poolings), about 10 s each |
+| 3 train | 40 s | |
+| 5 evaluate | 80 s | includes 5 shuffled-label probes |
+
+- Resuming works at this size. Extraction was killed outright after 45 seconds; 11
+  shards were complete and no partial file was left behind. The next run reused those 11
+  and wrote the remaining 147.
+- The scale run found one bug, now fixed: extraction also computed the model's
+  vocabulary output for every token, which it never uses. That is over 1 GB per batch
+  and it filled the 12 GB card. Extraction now runs the transformer blocks only; the
+  cached values are bit-identical and peak GPU memory fell to 2.9 GB.
+- Time and cache size grow linearly with the number of examples. The cache is about
+  85 KB per example with all 25 layers and both poolings; list fewer layers in
+  `extraction.layers` to shrink it.
+
+Results at full size, linear probe at layer 13, last-token pooling, 3,000 test examples:
+
+| | AUROC | AUPRC | accuracy | F1 | ECE |
+|---|---:|---:|---:|---:|---:|
+| probe | 0.991 | 0.994 | 0.978 | 0.978 | 0.012 |
+| baseline: shuffled labels (mean of 5 shuffles) | 0.555 | 0.519 | 0.545 | 0.488 | 0.159 |
+| baseline: randomly initialized model | 0.922 | 0.923 | 0.844 | 0.839 | 0.029 |
+| answer length alone (no probe) | 0.955 | | | | |
+
+The conclusion from the smoke run holds with 40 times the data. The layer sweep is
+still flat (validation AUROC 0.975 to 0.991 across all layers and both poolings), the
+random-model baseline reaches 0.92 and answer length alone 0.96, so the probe is still
+reading answer format.
+
+The shuffled-label control is noisy on this dataset: single shuffles ranged from 0.32 to
+0.81. The classes are so easy to separate that a probe fitted to noise still lands well
+above or below 0.5 by luck, which is why stage 5 averages several shuffles
+(`evaluation.shuffle_repeats`) and prints their range.
 
 ## Live context tree
 
@@ -271,9 +318,9 @@ In order of expected payoff:
 2. **Until then, control the format.** Strip trailing punctuation and match answer
    lengths between the classes, and keep the random-model and length baselines in every
    report. A probe only counts as working when it clearly beats both.
-3. **Scale up the data.** The smoke run uses 250 of HaluEval's 10,000 questions. Set
-   `data.max_questions: null`, and add a second dataset through the adapter interface
-   (for example TruthfulQA) to test transfer.
+3. **Add a second dataset.** More HaluEval does not help: the [scale test](#scale-test)
+   on all 10,000 questions gives the same picture. Add another dataset through the
+   adapter interface (for example TruthfulQA) to test transfer.
 4. **Re-run the layer sweep on the fixed data.** Once the shortcut is gone the sweep
    should show a real peak, typically in the middle layers, and that is where the probe
    should attach.

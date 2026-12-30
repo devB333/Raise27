@@ -89,3 +89,30 @@ def test_threshold_separates_validation_scores():
         threshold = choose_threshold(y, scores, metric)
         assert 0.3 < threshold <= 0.6
         assert confusion_metrics(y, scores, threshold)["accuracy"] == 1.0
+
+
+def test_shuffled_label_control_permutes_labels_by_seed(cfg, model, tokenizer, records, monkeypatch):
+    """The control must train on permuted labels, differently for each seed, and leave the real fit alone."""
+    from halluprobe import experiments
+    from halluprobe.activations import extract_split
+
+    extract_split(cfg, model, tokenizer, records, "train", log=lambda *_: None)
+    extract_split(cfg, model, tokenizer, records[:8], "val", log=lambda *_: None)
+    seen = []
+
+    def record_labels(x_train, y_train, x_val, y_val, *args, **kwargs):
+        seen.append((y_train.copy(), y_val.copy()))
+        raise StopIteration
+
+    monkeypatch.setattr(experiments, "train_probe", record_labels)
+    for seed in (None, 0, 1):
+        try:
+            experiments.fit_probe(cfg, 2, "last", shuffle_seed=seed)
+        except StopIteration:
+            pass
+    true_train = np.array([r["label"] for r in records])
+    assert np.array_equal(seen[0][0], true_train)
+    for y_train, y_val in seen[1:]:
+        assert sorted(y_train) == sorted(true_train) and not np.array_equal(y_train, true_train)
+        assert sorted(y_val) == sorted(r["label"] for r in records[:8])
+    assert not np.array_equal(seen[1][0], seen[2][0])

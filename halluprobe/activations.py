@@ -68,8 +68,13 @@ def pool_hidden(hidden: torch.Tensor, answer_mask: torch.Tensor) -> dict[str, to
 
 @torch.no_grad()
 def extract_batch(model, tap: HiddenStateTap, input_ids, attention_mask, answer_mask) -> dict[str, torch.Tensor]:
-    """One forward pass. Returns {"last": [B, L, H], "mean": [B, L, H]} for the tapped layers."""
-    model(input_ids=input_ids, attention_mask=attention_mask)
+    """One forward pass. Returns {"last": [B, L, H], "mean": [B, L, H]} for the tapped layers.
+
+    Only the transformer blocks run (`model.base_model`), not the vocabulary projection: the
+    hooks have all fired by then, and its [batch, seq, vocab] logits would be by far the
+    largest tensor of the pass (over 1 GB per batch for Qwen's 152k-token vocabulary).
+    """
+    model.base_model(input_ids=input_ids, attention_mask=attention_mask)
     pooled = [pool_hidden(tap.hidden[layer], answer_mask) for layer in tap.layers]
     return {name: torch.stack([p[name] for p in pooled], dim=1) for name in POOLINGS}
 
@@ -187,6 +192,8 @@ def extract_all(cfg: dict, random_init: bool = False, overwrite: bool = False, l
         f"{model.config.num_hidden_layers} blocks, hidden size {model.config.hidden_size}, on {device} as {dtype}"
     )
     started = time.time()
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     results = [
         extract_split(cfg, model, tokenizer, load_split(cfg, split), split, random_init, overwrite, log)
         for split in SPLITS
@@ -198,6 +205,7 @@ def extract_all(cfg: dict, random_init: bool = False, overwrite: bool = False, l
         "dtype": str(dtype),
         "cache": str(cache_root(cfg, random_init)),
         "seconds": round(time.time() - started, 1),
+        "peak_gpu_mib": round(torch.cuda.max_memory_allocated(device) / 2**20) if device.type == "cuda" else None,
         "splits": results,
     }
     write_json(f"{cfg['runs_dir']}/extraction{'_randinit' if random_init else ''}.json", summary)
