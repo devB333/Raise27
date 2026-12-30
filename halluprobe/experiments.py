@@ -33,16 +33,18 @@ def resolve_probe_layer(cfg: dict, override: int | None = None) -> tuple[int, st
     return layers[len(layers) // 2], "middle cached layer (no layer sweep found; run scripts/04_layer_sweep.py)"
 
 
-def fit_probe(cfg, layer, pooling, probe_cfg=None, random_init=False, shuffle_labels=False):
+def fit_probe(cfg, layer, pooling, probe_cfg=None, random_init=False, shuffle_seed=None):
     """Train a probe on cached train activations, early-stopping on cached val activations.
 
-    shuffle_labels=True permutes the train and val labels (the "nothing to learn" control).
+    shuffle_seed permutes the train and val labels with that seed (the "nothing to learn"
+    control). One shuffle is a noisy control: when the classes are easy to separate, a probe
+    fitted to noise still lands well above or below 0.5 by luck, so average several seeds.
     """
     probe_cfg = probe_cfg or cfg["probe"]
     x_train, y_train, _ = load_activations(cfg, "train", layer, pooling, random_init)
     x_val, y_val, _ = load_activations(cfg, "val", layer, pooling, random_init)
-    if shuffle_labels:
-        rng = np.random.default_rng(cfg["seed"])
+    if shuffle_seed is not None:
+        rng = np.random.default_rng(shuffle_seed)
         y_train, y_val = rng.permutation(y_train), rng.permutation(y_val)
     probe, info = train_probe(x_train, y_train, x_val, y_val, probe_cfg, cfg["seed"], resolve_device(cfg))
     info.update({"layer": layer, "pooling": pooling, "arch": probe_cfg["arch"], "n_train": len(y_train), "n_val": len(y_val)})
