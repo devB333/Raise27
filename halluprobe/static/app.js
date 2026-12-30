@@ -530,7 +530,7 @@ function renderBranches() {
         "tr",
         { class: `clickable${id === state.contextBranch ? " current" : ""}`, onclick: () => select(id), title: `Select ${id}${from}` },
         h("td", {}, colour ? h("span", { class: "swatch", style: { background: colour.fill } }) : null, id),
-        h("td", { class: "tok", text: visible(full).trim() || "(empty)" }),
+        h("td", { class: "tok", text: full.trim() || "(empty)" }),
         h("td", { class: "num", text: result ? `${flagged(result.score) ? "▲" : ""}${fmt(result.score)}` : "…" }),
         h("td", { class: "num", text: fmt(a.score_max) }),
         h("td", { class: "num", text: fmt(a.score_mean) }),
