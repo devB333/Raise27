@@ -152,6 +152,10 @@ memory and synthetic data. They need no downloads and no GPU and take about 27 s
   trace gives the identical tree, and output is identical with tracing on and off.
 - Server: live session, replay and fork over the WebSocket. If Node.js is installed, one
   test also runs the browser's tree code on a saved trace and compares it with Python's.
+- GUI, optional and not run by pytest: `tests/js/gui_click_test.mjs` clicks through the
+  page in headless Chrome against a running server (Generate, token selection,
+  alternatives, Fork, branch switching, Replay, Stop, speed change) and fails on any page
+  error. It needs Node.js 22+ and Chrome; usage is at the top of the file.
 
 ## Smoke-run results
 
