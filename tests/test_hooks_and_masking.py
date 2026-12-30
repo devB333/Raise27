@@ -89,3 +89,26 @@ def test_pooling_uses_only_answer_tokens():
     assert pooled["mean"][:, 0].tolist() == [3.0, 3.0]
     with pytest.raises(ValueError):
         pool_hidden(hidden, torch.zeros(2, 6, dtype=torch.bool))
+
+
+def test_extraction_skips_the_vocabulary_projection(model, tokenizer, fmt):
+    """Extraction needs hidden states only; the [batch, seq, vocab] logits must never be built."""
+    from halluprobe.activations import extract_batch
+
+    ids, start = encode_example(tokenizer, fmt, "why?", "because it is", (), 128)
+    batch = pad_batch([ids, ids[:-2]], [start, start], 257, "cpu")
+    layers = list(range(num_layers(model) + 1))
+    head_calls = []
+    handle = model.get_output_embeddings().register_forward_hook(lambda *_: head_calls.append(1))
+    try:
+        with HiddenStateTap(model, layers) as tap:
+            pooled = extract_batch(model, tap, *batch)
+            assert head_calls == []
+            # The hidden states are the same ones a full forward pass (with the head) produces.
+            with torch.no_grad():
+                model(input_ids=batch[0], attention_mask=batch[1])
+            assert head_calls == [1]
+            full = torch.stack([pool_hidden(tap.hidden[layer], batch[2])["last"] for layer in layers], dim=1)
+    finally:
+        handle.remove()
+    torch.testing.assert_close(pooled["last"], full, rtol=0, atol=0)
